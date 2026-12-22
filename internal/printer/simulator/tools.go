@@ -85,7 +85,7 @@ func (p *Printer) tools() []simTool {
 // speaks, with the nozzles the tool setters put on them. The caller holds the
 // lock.
 func (p *Printer) reportedHeads() []simTool {
-	if !p.cfg.ToolTree {
+	if !p.tree {
 		return p.tools()
 	}
 

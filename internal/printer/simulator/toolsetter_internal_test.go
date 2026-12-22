@@ -65,8 +65,8 @@ func TestToolSetterKwargs(t *testing.T) {
 func TestToolSetterKeyResolvesToItsVerb(t *testing.T) {
 	t.Parallel()
 
-	for _, tree := range []bool{false, true} {
-		p, err := New(Config{Model: "XL", BaseURL: "http://127.0.0.1:1", ToolTree: tree})
+	for firmware, tree := range map[string]bool{"7.0.1": false, TreeFirmware: true} {
+		p, err := New(Config{Model: "XL", BaseURL: "http://127.0.0.1:1", Firmware: firmware})
 		if err != nil {
 			t.Fatalf("new XL: %v", err)
 		}

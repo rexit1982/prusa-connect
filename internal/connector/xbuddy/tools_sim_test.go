@@ -9,9 +9,9 @@ import (
 )
 
 // TestTheSimulatorsToolsReachTheStateTree drives simulated printers through
-// the whole session. The first three speak the shipping firmware's numbered
-// shape, so this is the boundary the driver converts at. The last three speak
-// the tree shape, including a machine with a feeder on each of two heads.
+// the whole session. The first three speak the numbered shape of firmware
+// before 8.0.0, so this is the boundary the driver converts at. The last three
+// speak the tree shape, including a machine with a feeder on each of two heads.
 func TestTheSimulatorsToolsReachTheStateTree(t *testing.T) {
 	t.Parallel()
 
@@ -51,15 +51,16 @@ func TestTheSimulatorsToolsReachTheStateTree(t *testing.T) {
 		{
 			name:   "XL in the tree shape",
 			model:  "XL",
-			config: func(cfg *simulator.Config) { cfg.ToolTree = true },
+			config: func(cfg *simulator.Config) { cfg.Firmware = simulator.TreeFirmware },
 			wanted: map[string]string{
 				"/tool_count": "5", "/tools/1/features/nozzle_hardened": "true", "/tools/4/" + materialMember: `"PVA"`,
-				"/tools/3/feeder/slot_count": "0", "/tools/2/nozzle_temp": "27",
+				"/tools/2/nozzle_temp": "27",
+				"/tools/0/type":        `"FFF_PRINT_HEAD"`,
 				"/tools/1/odometer_id": "1", "/tools/1/odometer_e": "0",
 			},
 		},
 		{name: "MK4S with an MMU3 in the tree shape", model: "MK4S", config: func(cfg *simulator.Config) {
-			cfg.ToolTree, cfg.MMU = true, true
+			cfg.Firmware, cfg.MMU = simulator.TreeFirmware, true
 		}, wanted: map[string]string{
 			"/tool_count":                       "1",
 			"/tools/0/feeder/slot_count":        "5",
@@ -72,7 +73,7 @@ func TestTheSimulatorsToolsReachTheStateTree(t *testing.T) {
 			"/tools/0.2/odometer_id":            "1",
 		}},
 		{name: "two heads each with a feeder", model: "MK4S", config: func(cfg *simulator.Config) {
-			cfg.ToolTree, cfg.FeederHeads, cfg.FeederSlots = true, 2, 4
+			cfg.ToolShape, cfg.FeederHeads, cfg.FeederSlots = simulator.ToolShapeTree, 2, 4
 		}, wanted: map[string]string{
 			"/tool_count":                       "2",
 			"/tools/0/feeder/slot_count":        "4",
@@ -162,7 +163,7 @@ func TestATaggedSpoolOfTheSimulatorReachesTheStateTree(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		rig := start(t, "COREONE", withAutoRegistration,
-			withPrinter(func(cfg *simulator.Config) { cfg.ToolTree = true }))
+			withPrinter(func(cfg *simulator.Config) { cfg.Firmware = simulator.TreeFirmware }))
 		defer rig.stop(t)
 
 		if err := rig.printer.LoadSpool("0", simulator.Spool{Material: "PETG", Tag: &simulator.Tag{

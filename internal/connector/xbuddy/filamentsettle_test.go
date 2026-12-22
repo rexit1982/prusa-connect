@@ -25,7 +25,7 @@ const slowFilament = 3 * time.Minute
 // as Buddy firmware 8.0 does, and takes duration to load or unload.
 func withFilamentTool(duration time.Duration) rigOption {
 	return withPrinter(func(cfg *simulator.Config) {
-		cfg.ToolTree, cfg.FilamentDuration = true, duration
+		cfg.Firmware, cfg.FilamentDuration = simulator.TreeFirmware, duration
 	})
 }
 
@@ -456,7 +456,7 @@ func TestALoadOnAnMMUReachesTheSlotPicked(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		rig, session := startConnected(t, withPrinter(func(cfg *simulator.Config) {
-			cfg.ToolTree, cfg.MMU, cfg.FilamentDuration = true, true, slowFilament
+			cfg.Firmware, cfg.MMU, cfg.FilamentDuration = simulator.TreeFirmware, true, slowFilament
 		}))
 		defer rig.stop(t)
 
@@ -487,7 +487,7 @@ func TestALoadAndAnUnloadOnAToolChangerReachTheHeadPicked(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		rig, session := startConnected(t, withPrinter(func(cfg *simulator.Config) {
-			cfg.Model, cfg.ToolTree, cfg.FilamentDuration = "XL", true, slowFilament
+			cfg.Model, cfg.Firmware, cfg.FilamentDuration = "XL", simulator.TreeFirmware, slowFilament
 		}))
 		defer rig.stop(t)
 
@@ -580,7 +580,7 @@ func TestAChangeReplacesTheFilamentOfTheHeadPicked(t *testing.T) {
 
 			synctest.Test(t, func(t *testing.T) {
 				rig, session := startConnected(t, withPrinter(func(cfg *simulator.Config) {
-					cfg.Model, cfg.ToolTree, cfg.FilamentDuration = model, true, slowFilament
+					cfg.Model, cfg.Firmware, cfg.FilamentDuration = model, simulator.TreeFirmware, slowFilament
 				}))
 				defer rig.stop(t)
 
@@ -619,7 +619,7 @@ func TestAChangeIsRefusedOnAnMMU(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		rig, session := startConnected(t, withPrinter(func(cfg *simulator.Config) {
-			cfg.ToolTree, cfg.MMU = true, true
+			cfg.Firmware, cfg.MMU = simulator.TreeFirmware, true
 		}))
 		defer rig.stop(t)
 

@@ -7,8 +7,16 @@ import (
 // What a simulated printer says about its tools in the tree shape of the
 // public Prusa architecture
 // (https://specs.prusa3d.tech/architecture/#/printer_configuration, printer
-// configuration and printer telemetry). Buddy firmware 8.0.0 and later sends
-// this shape; older firmware sends the numbered shape in tools.go.
+// configuration and printer telemetry), as render_msg in
+// src/connect/render.cpp of Buddy firmware 8.0.0 writes it. Older firmware
+// sends the numbered shape in tools.go. See ToolShape for which one a printer
+// sends.
+
+// The types the firmware gives a tool, in INFO and in telemetry.
+const (
+	treeHeadType = "FFF_PRINT_HEAD"
+	treeSlotType = "FFF_FEEDER_SLOT"
+)
 
 // treeHead is one head and the slots of the feeder on it, if any.
 type treeHead struct {
@@ -63,13 +71,18 @@ func (p *Printer) treeInfo(into map[string]any) {
 		}
 
 		entry := map[string]any{
-			"type": "FFF_PRINT_HEAD",
+			"type": treeHeadType,
 			"features": map[string]any{
 				"nozzle_diameter":  head.tool.nozzle,
 				"nozzle_high_flow": head.tool.highFlow,
 				"nozzle_hardened":  head.tool.hardened,
 			},
-			"feeder": nil,
+		}
+
+		// Only a build with MMU support names the feeder, null while no unit
+		// is on.
+		if CanTakeMMU(p.model.Name) {
+			entry["feeder"] = nil
 		}
 
 		if len(head.slots) == 0 {
@@ -83,7 +96,7 @@ func (p *Printer) treeInfo(into map[string]any) {
 
 			for s := range head.slots {
 				slotID := id + "." + strconv.Itoa(s)
-				slot := map[string]any{"type": "FFF_FEEDER_SLOT"}
+				slot := map[string]any{"type": treeSlotType}
 
 				if !p.cfg.NoMaterial {
 					slot["material_package_instance"] = treeMaterial(p.filamentOf(slotID))
@@ -100,19 +113,37 @@ func (p *Printer) treeInfo(into map[string]any) {
 	into["tools"] = tools
 }
 
-// treeTelemetry is the tools object of one telemetry frame. The first head is
-// picked. Each head with a feeder has the slot the print has reached loaded
+// treeReadings is what head h reads now. A machine with several heads reads as
+// it does in the numbered shape. On any other the first head prints. The caller
+// holds the lock.
+func (p *Printer) treeReadings(h int, printing bool) headReading {
+	if p.multiHead() {
+		return p.headReadings(h, printing)
+	}
+
+	now := headReading{temp: ambientTemp}
+	if printing {
+		now.temp = printingNozzleTemp
+	}
+
+	if printing && h == 0 {
+		now.target = printingNozzleTemp
+	}
+
+	// Heads made with FeederHeads differ, so a reader can tell them apart.
+	now.temp += float64(h)
+
+	return now
+}
+
+// treeTelemetry is the tools object of one telemetry frame. The picked head is
+// active. Each head with a feeder has the slot the print has reached loaded
 // into it, or out of a print the slot the last load reached, so a head that
 // is not picked still has an active slot, as the architecture marks it. The
 // caller holds the lock.
 func (p *Printer) treeTelemetry(printing bool) map[string]any {
 	heads := p.treeHeads()
 	tools := map[string]any{}
-
-	temp, target := ambientTemp, 0.0
-	if printing {
-		temp, target = printingNozzleTemp, printingNozzleTemp
-	}
 
 	for h, head := range heads {
 		id := strconv.Itoa(h)
@@ -122,23 +153,25 @@ func (p *Printer) treeTelemetry(printing bool) map[string]any {
 			continue
 		}
 
+		now := p.treeReadings(h, printing)
 		entry := map[string]any{
-			"active":             h == 0,
-			"nozzle_temp":        temp + float64(h),
+			"type":               treeHeadType,
+			"active":             h == p.pickedHead(printing),
+			"nozzle_temp":        now.temp,
 			"nozzle_target_temp": nil,
-			"print_fan_rpm":      0,
+			"print_fan_rpm":      now.fanPrint,
 			"heatbreak_fan_rpm":  xlFanHotend,
 		}
 
-		if target > 0 && h == 0 {
-			entry["nozzle_target_temp"] = target
+		if now.target > 0 {
+			entry["nozzle_target_temp"] = now.target
 		}
 
 		p.heatForFilament(entry, h)
 		tools[id] = entry
 
 		if len(head.slots) == 0 {
-			filamentReadings(entry, p.filamentOf(id))
+			p.filamentReadings(entry, p.filamentOf(id))
 
 			continue
 		}
@@ -159,8 +192,8 @@ func (p *Printer) treeTelemetry(printing bool) map[string]any {
 
 		for s := range head.slots {
 			slotID := id + "." + strconv.Itoa(s)
-			slot := map[string]any{"active": s == loaded}
-			filamentReadings(slot, p.filamentOf(slotID))
+			slot := map[string]any{"type": treeSlotType, "active": s == loaded}
+			p.filamentReadings(slot, p.filamentOf(slotID))
 			tools[slotID] = slot
 		}
 	}

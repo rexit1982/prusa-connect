@@ -190,7 +190,7 @@ func (p *Printer) serveJSON(ctx context.Context, conn *websocket.Conn, f frame) 
 
 	toolKey := false
 	if command.Command == setValueCommand {
-		command.Kwargs, toolKey = toolSetterKwargs(command.Kwargs, p.cfg.ToolTree)
+		command.Kwargs, toolKey = toolSetterKwargs(command.Kwargs, p.tree)
 	}
 
 	definition, ok := p.resolve(command)

@@ -425,13 +425,13 @@ Telemetry is a JSON object sent by the printer. It is sparse and field presence 
 | `time_printing` | integer | Elapsed printing time in seconds |
 | `time_remaining` | integer | Remaining time in seconds |
 | `progress` | integer | Print progress percentage |
-| `temp_nozzle` | number | Current nozzle temperature |
-| `target_nozzle` | number | Nozzle target temperature |
+| `temp_nozzle` | number | Current nozzle temperature. Only before firmware 8.0.0 |
+| `target_nozzle` | number | Nozzle target temperature. Only before firmware 8.0.0 |
 | `temp_bed` | number | Current bed temperature |
 | `target_bed` | number | Bed target temperature |
 | `speed` | integer | Speed percentage |
 | `flow` | integer | Flow percentage |
-| `material` | string | Selected material |
+| `material` | string | Selected material. Only before firmware 8.0.0 |
 | `axis_x` | number | X position |
 | `axis_y` | number | Y position |
 | `axis_z` | number | Z position |
@@ -481,8 +481,10 @@ alone, and removes it from a head once another one is picked. The API then
 leaves `nozzle_target_temp` out for that head, which means the printer did not
 say, and it does not mean that the heater is off.
 
-Firmware that sends the tree shape carries a `tools` object, with a
-`nozzle_target_temp` for each head. A heater that is off is `null` there. The
+Firmware 8.0.0 and later sends the tree shape. It has a `tools` object in place
+of `slot`, on every model, and leaves out `temp_nozzle`, `target_nozzle` and
+`material` at the top of the frame. Each head has its own
+`nozzle_target_temp`. A heater that is off is `null` there. The
 names are those of the public Prusa architecture's
 [printer telemetry](https://specs.prusa3d.tech/architecture/). With that shape
 every head has a target.
@@ -563,7 +565,7 @@ Example chamber object:
 
 ### Example telemetry message
 
-Representative example composed from firmware fields and simulator behavior:
+Representative example of a printer on firmware before 8.0.0, composed from firmware fields and simulator behavior:
 
 ```json
 {

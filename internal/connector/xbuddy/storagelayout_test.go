@@ -143,7 +143,7 @@ func TestAnHT90KeepsItsDriveWhileItLoadsFilament(t *testing.T) {
 				{Path: "/local/usb", Folder: true},
 				{Path: "/local/usb/part.gcode", Size: 4096},
 			}
-			cfg.ToolTree, cfg.FilamentDuration = true, personAtThePrinter
+			cfg.ToolShape, cfg.FilamentDuration = simulator.ToolShapeTree, personAtThePrinter
 		}))
 		defer rig.stop(t)
 

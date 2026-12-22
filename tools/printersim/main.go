@@ -17,6 +17,7 @@
 //	printersim -model COREONEINDX -reported-model COREONE_INDX
 //	printersim -model COREONE -tagged
 //	printersim -model MK4S -mmu
+//	printersim -model XL -firmware 8.0.3
 //	printersim -model XL -filament PETG
 //	printersim -state /var/lib/printersim
 //
@@ -143,6 +144,7 @@ func run() error {
 		slog.Int("count", len(printers)),
 		slog.String("model", printers[0].Model().Name),
 		slog.String("reported_model", printers[0].ReportedModel()),
+		slog.String("firmware", printers[0].Firmware()),
 		slog.String("device_type_id", printers[0].Model().DeviceTypeID),
 		slog.Int("commands", len(printers[0].Model().Commands)),
 		slog.String("server", opts.url))
@@ -161,7 +163,13 @@ func parse() options {
 	flag.StringVar(&opts.model, "model", "MK4", "printer model, one of -models or the name its firmware reports")
 	flag.StringVar(&opts.reported, "reported-model", "",
 		"report this model name to the server in place of the firmware's own, and change nothing else")
-	flag.StringVar(&opts.firmware, "firmware", "", "firmware label to report, defaults to the profile floor")
+	flag.StringVar(
+		&opts.firmware,
+		"firmware",
+		"",
+		"firmware label to report, which also sets how the printer describes its tools. Defaults to the profile floor, "+
+			"or to "+simulator.TreeFirmware+" with -tagged, -mmu or -filament",
+	)
 	flag.StringVar(&opts.serial, "serial", "SIM", "serial number prefix")
 	flag.IntVar(&opts.count, "count", 1, "how many printers to run")
 	flag.BoolVar(&opts.cameras, "cameras", true,
@@ -174,21 +182,21 @@ func parse() options {
 		&opts.loadFor,
 		"filament-time",
 		0,
-		"how long a filament load or unload takes with -tagged, -mmu or -filament, zero for the simulator's default of 2s",
+		"how long a filament load or unload takes on firmware 8 or later, zero for the simulator's default of 2s",
 	)
 	flag.DurationVar(&opts.duration, "duration", 0, "stop after this long, zero to run until interrupted")
 	flag.BoolVar(&opts.verbose, "v", false, "log every session, every refusal and every G-code line received")
 	flag.BoolVar(&opts.list, "models", false, "list the models the capability profiles cover and exit")
 	flag.BoolVar(&opts.tagged, "tagged", false,
-		"report tools in the tree shape of firmware 8 and load a spool with an OpenPrintTag in tool 0, "+
-			"as a printer with an NFC reader does. Needs -model COREONE")
+		"load a spool with an OpenPrintTag in tool 0, as a printer with an NFC reader does. "+
+			"Needs -model COREONE and firmware 8 or later")
 	flag.BoolVar(&opts.mmu, "mmu", false,
-		"fit an MMU3 and report tools in the tree shape of firmware 8, so a load names the slot it loads")
+		"fit an MMU3. On firmware 8 or later a load names the slot it loads")
 	flag.StringVar(&opts.state, "state", "",
 		"directory that keeps each printer's token, so a restarted printer connects without registering again")
 	flag.StringVar(&opts.filament, "filament", "",
-		"report tools in the tree shape of firmware 8 with this filament type, such as PETG, in every head, "+
-			"so a change of filament can be tried")
+		"load this filament type, such as PETG, in every head, so a change of filament can be tried. "+
+			"Needs firmware 8 or later")
 	flag.Parse()
 
 	return opts
@@ -263,22 +271,46 @@ func jobFrames(printFor, cadence time.Duration) int {
 	return max(1, int(printFor/cadence))
 }
 
+// firmwareLabel is the firmware label the printers report, empty for the
+// profile floor. A spool, a filament and an MMU's loads are simulated as
+// firmware 8 has them, so those options report it unless -firmware names one.
+// An MMU also works in the older tool shape. A spool and a filament do not.
+func firmwareLabel(opts options) (string, error) {
+	needsTree := opts.tagged || opts.filament != ""
+
+	switch {
+	case opts.firmware == "" && (needsTree || opts.mmu):
+		return simulator.TreeFirmware, nil
+	case opts.firmware != "" && needsTree && !simulator.SendsToolTree(opts.firmware):
+		return "", fmt.Errorf("-tagged and -filament need -firmware %s or later, not %s",
+			simulator.TreeFirmware, opts.firmware)
+	default:
+		return opts.firmware, nil
+	}
+}
+
 func build(opts options, log *slog.Logger) ([]*simulator.Printer, error) {
+	firmware, err := firmwareLabel(opts)
+	if err != nil {
+		return nil, err
+	}
+
 	printers := make([]*simulator.Printer, 0, opts.count)
 
 	for i := range opts.count {
-		printer, err := simulator.New(simulator.Config{
+		var printer *simulator.Printer
+
+		printer, err = simulator.New(simulator.Config{
 			Model:            opts.model,
 			ReportedModel:    opts.reported,
 			Serial:           fmt.Sprintf("%s-%04d", opts.serial, i),
-			Firmware:         opts.firmware,
+			Firmware:         firmware,
 			BaseURL:          opts.url,
 			IdlePeriod:       opts.idle,
 			PrintingPeriod:   opts.printing,
 			JobFrames:        jobFrames(opts.printFor, opts.printing),
 			FilamentDuration: opts.loadFor,
 			Logger:           log,
-			ToolTree:         opts.tagged || opts.mmu || opts.filament != "",
 			MMU:              opts.mmu,
 		})
 		if err != nil {

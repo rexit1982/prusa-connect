@@ -77,7 +77,8 @@ type Config struct {
 	// empty.
 	MAC string
 	// Firmware is the version label the printer reports. It selects the profile
-	// the host resolves capabilities against.
+	// the host resolves capabilities against, and the shape the printer
+	// describes its tools in. See ToolShape.
 	Firmware string
 	// BaseURL is the server, such as http://localhost:8080.
 	BaseURL string
@@ -133,13 +134,10 @@ type Config struct {
 	// only to a model whose firmware is built with MMU support, such as the
 	// MK4S, and is ignored on the others.
 	MMU bool
-	// ToolTree makes the printer describe its tools in the tree shape of the
-	// public Prusa architecture, as firmware that speaks it would: INFO with
-	// tool_count and tools keyed "0", "0.0", and telemetry with a tools object
-	// in place of the slot block. Zero sends the numbered shape the shipping
-	// firmware sends.
-	ToolTree bool
-	// FeederHeads, with ToolTree, gives the printer that many heads, each
+	// ToolShape makes the printer describe its tools in one shape whatever
+	// Firmware says. Empty means the shape that firmware sends.
+	ToolShape ToolShape
+	// FeederHeads, in the tree shape, gives the printer that many heads, each
 	// with a feeder of FeederSlots slots. No model has such a machine; it is
 	// what proves a reader handles a feeder on every head.
 	FeederHeads int
@@ -185,6 +183,8 @@ type Printer struct {
 	cfg   Config
 	model Model
 	log   *slog.Logger
+	// tree is whether the printer describes its tools in the tree shape.
+	tree bool
 
 	client *http.Client
 	dialer *websocket.Dialer
@@ -338,6 +338,11 @@ func New(cfg Config) (*Printer, error) {
 
 	cfg = withDefaults(cfg, model)
 
+	tree, err := speaksTree(cfg)
+	if err != nil {
+		return nil, err
+	}
+
 	online := make(chan struct{})
 	close(online)
 
@@ -345,6 +350,7 @@ func New(cfg Config) (*Printer, error) {
 		cfg:          cfg,
 		model:        model,
 		log:          cfg.Logger,
+		tree:         tree,
 		online:       online,
 		adopted:      make(chan struct{}, 1),
 		storages:     append([]Storage(nil), cfg.Storages...),
@@ -393,6 +399,9 @@ func (p *Printer) Model() Model { return p.model }
 // ReportedModel is the name the printer sends in the User-Agent-Printer header,
 // and empty for a printer given a PrinterType, which sends none.
 func (p *Printer) ReportedModel() string { return p.cfg.ReportedModel }
+
+// Firmware is the version label the printer reports.
+func (p *Printer) Firmware() string { return p.cfg.Firmware }
 
 // Token returns the token registration produced, empty before it has.
 func (p *Printer) Token() string {

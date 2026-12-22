@@ -18,18 +18,18 @@ func TestAToolSetterReachesASimulatedPrinterOfEitherShape(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name string
-		tree bool
+		name     string
+		firmware string
 	}{
-		{name: "numbered"},
-		{name: "tree", tree: true},
+		{name: "numbered", firmware: "7.0.1"},
+		{name: "tree", firmware: simulator.TreeFirmware},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
 				rig := start(t, "XL", withAutoRegistration,
-					withPrinter(func(cfg *simulator.Config) { cfg.ToolTree = tc.tree }))
+					withPrinter(func(cfg *simulator.Config) { cfg.Firmware = tc.firmware }))
 				defer rig.stop(t)
 
 				session := rig.connect(t)
@@ -76,18 +76,18 @@ func TestANozzleSetOnASimulatedPrinterIsWhatItReportsNext(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name string
-		tree bool
+		name     string
+		firmware string
 	}{
-		{name: "numbered"},
-		{name: "tree", tree: true},
+		{name: "numbered", firmware: "7.0.1"},
+		{name: "tree", firmware: simulator.TreeFirmware},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
 				rig := start(t, "CoreOne", withAutoRegistration,
-					withPrinter(func(cfg *simulator.Config) { cfg.ToolTree = tc.tree }))
+					withPrinter(func(cfg *simulator.Config) { cfg.Firmware = tc.firmware }))
 				defer rig.stop(t)
 
 				session := rig.connect(t)

@@ -26,7 +26,7 @@ func TestALoadOverTheWireRunsAsABackgroundGCode(t *testing.T) {
 		host.onSession = func(fingerprint string) { sessions <- fingerprint }
 
 		printer, err := simulator.New(simulator.Config{
-			Model: "COREONE", BaseURL: host.baseURL(), Dial: host.dial, ToolTree: true,
+			Model: "COREONE", BaseURL: host.baseURL(), Dial: host.dial, Firmware: simulator.TreeFirmware,
 			IdlePeriod: time.Second, FilamentDuration: 4 * time.Second,
 		})
 		if err != nil {

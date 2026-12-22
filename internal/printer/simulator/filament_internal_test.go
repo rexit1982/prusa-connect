@@ -24,7 +24,7 @@ func demoTag() *Tag {
 func newTreePrinter(t *testing.T, model string, mmu bool) *Printer {
 	t.Helper()
 
-	p, err := New(Config{Model: model, BaseURL: "http://127.0.0.1:1", ToolTree: true, MMU: mmu})
+	p, err := New(Config{Model: model, BaseURL: "http://127.0.0.1:1", Firmware: TreeFirmware, MMU: mmu})
 	if err != nil {
 		t.Fatalf("new %s: %v", model, err)
 	}
@@ -160,26 +160,34 @@ func TestOnlyAPrinterWithAReaderTakesATag(t *testing.T) {
 	cases := map[string]struct {
 		model string
 		mmu   bool
-		tree  bool
+		shape ToolShape
 		tool  string
 		spool Spool
 		want  error
 	}{
-		"a Core One": {model: "COREONE", tree: true, tool: "0", spool: tagged},
-		"an MK4S":    {model: "MK4S", tree: true, tool: "0", spool: tagged, want: ErrNoTagReader},
+		"a Core One": {model: "COREONE", tool: "0", spool: tagged},
+		"an MK4S":    {model: "MK4S", tool: "0", spool: tagged, want: ErrNoTagReader},
 		"a Core One with an MMU": {
-			model: "COREONE", mmu: true, tree: true, tool: "0.1", spool: tagged, want: ErrNoTagReader,
+			model: "COREONE", mmu: true, tool: "0.1", spool: tagged, want: ErrNoTagReader,
 		},
-		"a plain spool":      {model: "MK4S", tree: true, tool: "0", spool: Spool{Material: "PETG"}},
-		"no such tool":       {model: "COREONE", tree: true, tool: "1", spool: tagged, want: ErrNoSuchTool},
-		"the numbered shape": {model: "COREONE", tool: "0", spool: tagged, want: ErrNoSuchTool},
+		"a plain spool": {model: "MK4S", tool: "0", spool: Spool{Material: "PETG"}},
+		"no such tool":  {model: "COREONE", tool: "1", spool: tagged, want: ErrNoSuchTool},
+		"the numbered shape": {
+			model: "COREONE", shape: ToolShapeNumbered, tool: "0", spool: tagged, want: ErrNoSuchTool,
+		},
 	}
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			p, err := New(Config{Model: tc.model, BaseURL: "http://127.0.0.1:1", ToolTree: tc.tree, MMU: tc.mmu})
+			p, err := New(Config{
+				Model:     tc.model,
+				BaseURL:   "http://127.0.0.1:1",
+				Firmware:  TreeFirmware,
+				ToolShape: tc.shape,
+				MMU:       tc.mmu,
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -208,8 +216,9 @@ func TestM701HeatsThenLoadsTheNamedFilament(t *testing.T) {
 		frame := p.telemetryFields()
 		p.mu.Unlock()
 
-		if frame["state"] != stateBusy || frame["target_nozzle"] != 230.0 || frame["temp_nozzle"] != ambientTemp ||
-			frame["command_id"] != uint32(7) {
+		head := treeTool(t, frame["tools"], "0")
+		if frame["state"] != stateBusy || frame["command_id"] != uint32(7) ||
+			head["nozzle_target_temp"] != 230.0 || head["nozzle_temp"] != ambientTemp {
 			t.Errorf("while heating the frame is %v", frame)
 		}
 

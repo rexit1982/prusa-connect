@@ -49,7 +49,7 @@ func TestALoadLongerThanTheRequestBudgetEndsAsSucceeded(t *testing.T) {
 	}})
 
 	runSimulator(t, running, simulator.Config{
-		Model: "MK4", Serial: "SIM-SLOWLOAD", ToolTree: true, FilamentDuration: load,
+		Model: "MK4", Serial: "SIM-SLOWLOAD", Firmware: simulator.TreeFirmware, FilamentDuration: load,
 	}, "")
 
 	var id string

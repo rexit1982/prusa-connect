@@ -2,6 +2,7 @@ package main
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -95,5 +96,52 @@ func TestBuildReportedModel(t *testing.T) {
 		if got := printers[0].Model().DeviceTypeID; got != "7.10.0" {
 			t.Errorf("-reported-model %q: the type code is %q, want 7.10.0", reported, got)
 		}
+	}
+}
+
+// -firmware sets the label, and -mmu, -tagged and -filament report firmware 8
+// unless it names one. A tagged spool and a filament need firmware 8.
+func TestBuildFirmware(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		opts options
+		want string
+	}{
+		"no option":                   {want: "6.4.0-0"},
+		"-firmware":                   {opts: options{firmware: "8.0.3"}, want: "8.0.3"},
+		"-mmu":                        {opts: options{mmu: true}, want: "8.0.0"},
+		"-tagged":                     {opts: options{tagged: true}, want: "8.0.0"},
+		"-filament":                   {opts: options{filament: "PETG"}, want: "8.0.0"},
+		"-mmu on 7.0.1":               {opts: options{mmu: true, firmware: "7.0.1"}, want: "7.0.1"},
+		"-tagged on a real label":     {opts: options{tagged: true, firmware: "8.0.3-BETA+17094"}, want: "8.0.3-BETA+17094"},
+		"-filament on a newer label":  {opts: options{filament: "PETG", firmware: "9.2.0"}, want: "9.2.0"},
+		"-tagged on 7.0.1, refused":   {opts: options{tagged: true, firmware: "7.0.1"}},
+		"-filament on 7.0.1, refused": {opts: options{filament: "PETG", firmware: "7.0.1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := tc.opts
+			opts.url, opts.model, opts.serial, opts.count = "http://127.0.0.1:1", "COREONE", "SIM", 1
+
+			printers, err := build(opts, nil)
+			if tc.want == "" {
+				if want := "need -firmware 8.0.0 or later, not 7.0.1"; err == nil ||
+					!strings.Contains(err.Error(), want) {
+					t.Fatalf("the error is %v, want one that says %q", err, want)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("build: %v", err)
+			}
+
+			if got := printers[0].Firmware(); got != tc.want {
+				t.Errorf("the printer reports firmware %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

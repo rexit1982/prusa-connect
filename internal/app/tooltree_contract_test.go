@@ -16,7 +16,7 @@ import (
 )
 
 // The contract of the tool tree, held end to end (ADR-20261025-pze): a server with
-// one simulated printer of each family, on the numbered wire of the shipping
+// one simulated printer of each family, on the numbered wire of older
 // firmware and on the tree wire of firmware 8.0, holds its tools in the tree
 // and nowhere else, and serves a device record a client parses.
 
@@ -62,13 +62,13 @@ func toolTreeCases() []toolTreeCase {
 
 		tree := family
 		tree.name += " on the tree wire"
-		tree.cfg.ToolTree = true
+		tree.cfg.Firmware = simulator.TreeFirmware
 		out = append(out, tree)
 	}
 
 	return append(out, toolTreeCase{
 		name:  "two heads with a feeder each on the tree wire",
-		cfg:   simulator.Config{Model: "MK4S", ToolTree: true, FeederHeads: 2, FeederSlots: 2},
+		cfg:   simulator.Config{Model: "MK4S", ToolShape: simulator.ToolShapeTree, FeederHeads: 2, FeederSlots: 2},
 		heads: []string{"0", "1"}, slots: []string{"0.0", "0.1", "1.0", "1.1"},
 	})
 }

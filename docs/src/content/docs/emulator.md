@@ -119,18 +119,18 @@ its own. Delete its file and restart `printersim` to register it.
 | `-model` | the printer model, by [either of its names](#which-models-it-can-be). Default `MK4` |
 | `-models` | print every model and exit |
 | `-reported-model` | the model name to report in place of the firmware's own. See [the reported name](#the-name-a-model-reports) |
-| `-firmware` | the firmware label to report. Default the profile's floor |
+| `-firmware` | the firmware label to report. See [the firmware version](#the-firmware-version-it-reports) |
 | `-serial` | the serial number prefix. Default `SIM` |
 | `-count` | how many printers to run. Default 1 |
 | `-cameras` | serve a simulated camera for each printer. Default on |
 | `-idle` | telemetry cadence while idle. Default 250 ms |
 | `-printing` | telemetry cadence while printing. Default 1 s |
 | `-print-time` | how long a print takes before it finishes. Default 5 minutes. `0` prints until it is stopped |
-| `-filament-time` | how long a filament load or unload takes. Default 2 seconds. Only with `-tagged`, `-mmu` or `-filament` |
+| `-filament-time` | how long a filament load or unload takes. Default 2 seconds. Only on firmware 8.0.0 or later |
 | `-duration` | stop after this long. `0` runs until interrupted |
-| `-tagged` | load a spool with an OpenPrintTag in tool 0 of each printer. Needs `-model COREONE`. See [filament and spools](#filament-and-spools) |
-| `-mmu` | fit an MMU3, so a load names its slot. Needs a model with an MMU variant, and not `-tagged`. See [filament and spools](#filament-and-spools) |
-| `-filament` | load this filament type, such as `PETG`, in every head. Not with `-tagged` or `-mmu`. See [filament and spools](#filament-and-spools) |
+| `-tagged` | load a spool with an OpenPrintTag in tool 0. Needs `-model COREONE` and firmware 8. See [filament and spools](#filament-and-spools) |
+| `-mmu` | fit an MMU3. Needs a model with an MMU variant. Not with `-tagged`. See [filament and spools](#filament-and-spools) |
+| `-filament` | load a filament, such as `PETG`, in every head. Needs firmware 8. Not with `-tagged` or `-mmu`. See [filament and spools](#filament-and-spools) |
 | `-v` | log every session, every refusal and every G-code line received |
 | `-state` | the directory each printer saves its token in, so a restart does not register it again. Default none |
 
@@ -145,8 +145,8 @@ swap. A restart of the fleet puts the standard nozzle back.
 
 ## Filament and spools
 
-A printer started with `-tagged` reports its tools the way firmware 8.0 and
-later does, and holds a 1 kg spool of PLA whose OpenPrintTag it has read. An
+A printer started with `-tagged` holds a 1 kg spool of PLA whose OpenPrintTag
+it has read. It reports firmware 8.0.0 unless `-firmware` names a later one. An
 OpenPrintTag is the NFC tag on a Prusament spool. The simulator gives a reader
 only to the Core One, and not while an MMU is on, so the flag needs that model.
 
@@ -167,7 +167,7 @@ What the printer reports, as the firmware does:
 | the same | `primary_color.color_rgba` as `#rrggbb` | when the load named a colour with `O`, or a tag was read on it |
 | the same | `actual_netto_full_weight`, or `package.nominal_netto_full_weight` for a nominal weight, in whole grams | when the tag gives the full weight and length |
 | telemetry, the same tools | `consumed_weight`, the grams of the spool already used, or `null` | a number while the printer tracks a tagged spool |
-| the same | `odometer_e`, the millimetres the tool fed since the printer started | always |
+| the same | `odometer_e`, the millimetres the tool fed since the printer started | on every model but the MINI, MK3.5 and MK3.5S |
 
 `consumed_weight` counts the whole spool, not one print: the grams written on
 the tag before the load and what the tool fed since. It keeps its value after a
@@ -192,9 +192,9 @@ the firmware does. On an empty head it does nothing unless `U1` or
 `U2` asks for the type to unload. The simulator runs no `M1600` on an MMU or a
 paused print, where the server never sends one.
 
-`-filament PETG` reports the tools in the tree shape of firmware 8 with PETG
-in every head, so Change filament has something to unload. It works on a
-single head and on each head of an XL:
+`-filament PETG` puts PETG in every head, so Change filament has something to
+unload. It needs firmware 8 as `-tagged` does. It works on a single head and on
+each head of an XL:
 
 ```bash
 go run ./tools/printersim -url http://127.0.0.1:8080 -model XL -filament PETG
@@ -205,10 +205,10 @@ page lists the spools in stock in place of the filament types. Pick one, and
 the `M701` or the `M1600` carries the colour of the spool's material as `O`.
 Start the simulator with `-v` to read the line in its log.
 
-`-mmu` reports the tools in the tree shape of firmware 8. It cannot go with
-`-tagged`, because a printer with an MMU reads no tag. `-filament-time` sets
-how long a load takes only with `-tagged`, `-mmu` or `-filament`. A printer in the older
-tool shape finishes a load at once.
+`-mmu` cannot go with `-tagged`, because a printer with an MMU reads no tag. It
+reports firmware 8.0.0 too, and with an older `-firmware` the MMU is still
+there. Loads and unloads are simulated only on firmware 8.0.0 and later. An
+older printer finishes a load at once and changes nothing.
 
 A tagged spool stays on the tool's holder after an unload, where the reader
 still sees its tag, until a spool with no tag is loaded in its place. An
@@ -316,6 +316,34 @@ Only the name changes. The printer keeps its serial number, its device type
 code and its commands, and a token saved with `-state` still works. The server
 chooses the capability profile by the reported name, so a name it does not know
 matches none.
+
+### The firmware version it reports
+
+`-firmware` sets the version label, such as `8.0.3` or `8.0.3-BETA+17094`.
+Without it a printer reports the lowest version its capability profile covers.
+With `-tagged`, `-mmu` or `-filament` it reports 8.0.0.
+
+The version also decides how the printer describes its tools, because the real
+firmware changed that in 8.0.0:
+
+| | before 8.0.0 | 8.0.0 and later |
+|---|---|---|
+| number of tools in `INFO` | `slots` | `tool_count` |
+| tools in `INFO` | numbered from `1` | numbered from `0`, and an MMU slot is `0.0` |
+| a head that is switched off | left out | `null` |
+| tools in telemetry | `slot`, only with more than one tool | `tools`, always |
+| nozzle temperature and target | at the top of the frame | on each head |
+
+The server turns both into the same tools. To test a program that reads the
+printer's own frames, run one printer of each kind:
+
+```bash
+go run ./tools/printersim -url http://127.0.0.1:8080 -model XL -serial OLD -firmware 7.0.1
+go run ./tools/printersim -url http://127.0.0.1:8080 -model XL -serial NEW -firmware 8.0.3
+```
+
+The version changes nothing else. A printer that reports 9.2.0 does not have
+what 9.0.0 added, such as the internal storage.
 
 ## What it does on the wire
 

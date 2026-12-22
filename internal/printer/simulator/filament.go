@@ -159,7 +159,7 @@ type filamentSlot struct {
 // filamentSlots is every tool that holds filament, in tree order. A printer
 // that does not speak the tree shape has none. The caller holds the lock.
 func (p *Printer) filamentSlots() []filamentSlot {
-	if !p.cfg.ToolTree {
+	if !p.tree {
 		return nil
 	}
 
@@ -210,7 +210,7 @@ func (p *Printer) filamentOf(id string) *toolFilament {
 // readsTags reports whether the printer has an NFC reader: a Core One with no
 // MMU enabled. The caller holds the lock.
 func (p *Printer) readsTags() bool {
-	return p.cfg.ToolTree && p.cfg.FeederHeads == 0 && !p.hasMMU() &&
+	return p.tree && p.cfg.FeederHeads == 0 && !p.hasMMU() &&
 		slices.Contains(tagReaderModels, strings.ToUpper(p.model.Name))
 }
 
@@ -356,12 +356,21 @@ func putText(into map[string]any, key, value string) {
 	}
 }
 
+// noTrackerModels are the models built without HAS_FILAMENT_TRACKER
+// (ProjectOptions.cmake), so their telemetry has no odometer.
+//
+//nolint:gochecknoglobals // a fixed list, read-only.
+var noTrackerModels = []string{"MINI", "MK3.5", "MK3.5S"}
+
 // filamentReadings writes what telemetry says of one tool's filament: the
-// odometer and the grams the tagged spool lost, null when nothing is tracked.
-// The caller holds the lock.
-func filamentReadings(entry map[string]any, f *toolFilament) {
-	entry["odometer_id"] = 1
-	entry["odometer_e"] = f.odometerE
+// odometer, on a model that has one, and the grams the tagged spool lost, null
+// when nothing is tracked. The caller holds the lock.
+func (p *Printer) filamentReadings(entry map[string]any, f *toolFilament) {
+	if !slices.Contains(noTrackerModels, p.model.Name) {
+		entry["odometer_id"] = 1
+		entry["odometer_e"] = f.odometerE
+	}
+
 	entry["consumed_weight"] = nil
 
 	if grams, ok := f.consumed(); ok {
@@ -383,11 +392,12 @@ func (p *Printer) feed(from, to int) {
 	}
 
 	heads := p.treeHeads()
-	if len(heads) == 0 || p.headDisabled(0) {
+	if len(heads) == 0 {
 		return
 	}
 
-	id := "0"
+	// A head that is switched off holds no filament, so nothing runs there.
+	id := strconv.Itoa(p.pickedHead(true))
 	if n := len(heads[0].slots); n > 0 {
 		id += "." + strconv.Itoa(min(to*n/fullProgress, n-1))
 	}
@@ -421,7 +431,7 @@ func (p *Printer) startFilament(id uint32, line string) bool {
 
 	load, change := word == gcodeLoadFilament, word == gcodeChangeFilament
 
-	if (!load && !change && word != gcodeUnloadFilament) || !p.cfg.ToolTree || p.dialog != nil ||
+	if (!load && !change && word != gcodeUnloadFilament) || !p.tree || p.dialog != nil ||
 		p.filamentOp != nil || (change && (p.hasMMU() || p.state == statePaused)) ||
 		(p.state != stateIdle && p.state != stateReady && p.state != statePaused &&
 			p.state != stateFinished && p.state != stateStopped) {

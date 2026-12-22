@@ -211,6 +211,12 @@ func (p *Printer) telemetryFrame() []byte {
 	return encoded
 }
 
+// numberedTopFields are the fields the numbered shape writes at the top of a
+// frame for the tool printing now.
+//
+//nolint:gochecknoglobals // a fixed list, read-only.
+var numberedTopFields = []string{"temp_nozzle", "target_nozzle", "material"}
+
 // telemetryFields builds one frame. The caller holds the lock.
 func (p *Printer) telemetryFields() map[string]any {
 	printing := p.state == statePrinting || p.state == statePaused
@@ -274,7 +280,12 @@ func (p *Printer) telemetryFields() map[string]any {
 	}
 
 	switch {
-	case p.cfg.ToolTree:
+	case p.tree:
+		// This shape says these of each tool, and nothing of them at the top.
+		for _, key := range numberedTopFields {
+			delete(fields, key)
+		}
+
 		fields["tools"] = p.treeTelemetry(printing)
 	case p.multiHead():
 		fields["slot"] = p.slotFields(printing)
@@ -286,8 +297,8 @@ func (p *Printer) telemetryFields() map[string]any {
 	return fields
 }
 
-// modelXL is the multi-toolhead model that reports the numbered slot block,
-// one entry per toolhead keyed from 1 (Prusa-Firmware-Buddy,
+// modelXL is the multi-toolhead model. In the numbered shape it reports a slot
+// block with one entry per toolhead keyed from 1 (Prusa-Firmware-Buddy,
 // src/connect/render.cpp).
 const modelXL = "XL"
 
@@ -320,9 +331,12 @@ type headSpec struct {
 const maxHeads = 8
 
 // headTable is the heads of a machine with several, and nothing for any other
-// machine.
+// machine. A machine built from FeederHeads has those heads and not its
+// model's.
 func (p *Printer) headTable() []headSpec {
 	switch {
+	case p.tree && p.cfg.FeederHeads > 0:
+		return nil
 	case p.model.Name == modelXL:
 		return xlTools
 	case strings.HasSuffix(strings.ToUpper(p.model.Name), "_INDX"):
@@ -332,8 +346,8 @@ func (p *Printer) headTable() []headSpec {
 	return nil
 }
 
-// multiHead reports whether the machine has several heads, which its
-// numbered telemetry reports in a slot block.
+// multiHead reports whether the machine has several heads, which the numbered
+// shape reports in a slot block.
 func (p *Printer) multiHead() bool { return len(p.headTable()) > 0 }
 
 const (
@@ -345,43 +359,65 @@ const (
 	slotReady     = 1
 )
 
-// slotFields builds the slot block of a machine with several heads. The active
-// tool walks from the first to the last as the print progresses, an equal
-// share of the job each. The caller holds the lock.
-func (p *Printer) slotFields(printing bool) map[string]any {
-	active := 1
-	if printing {
-		active = min(p.progress()*len(p.headTable())/fullProgress, len(p.headTable())-1) + 1
+// headReading is what one head of a machine with several reads in a frame.
+type headReading struct {
+	temp float64
+	// target is zero for a heater that is off.
+	target   float64
+	fanPrint int
+}
+
+// pickedHead is the head on the carriage, counted from 0. It walks from the
+// first to the last as the print progresses, an equal share of the job each. A
+// machine with one head always has it picked, and so has an idle one its first.
+// The caller holds the lock.
+func (p *Printer) pickedHead(printing bool) int {
+	heads := len(p.headTable())
+	if !printing || heads == 0 {
+		return 0
 	}
 
-	slot := map[string]any{"active": active, "state": slotReady}
+	return min(p.progress()*heads/fullProgress, heads-1)
+}
+
+// headReadings is what head i of a machine with several reads now, whichever
+// shape reports it. The caller holds the lock.
+func (p *Printer) headReadings(i int, printing bool) headReading {
+	now := headReading{temp: ambientTemp + float64(i)}
+
+	if printing {
+		now.target = p.headTable()[i].temp - xlStandbyDrop
+		if i == p.pickedHead(printing) {
+			now.target = p.headTable()[i].temp
+			now.fanPrint = xlFanPrint
+		}
+
+		now.temp = now.target
+	}
+
+	// The head reaches its target at once: nothing here models heating.
+	if target := p.toolTargets[i]; target > 0 {
+		now.temp, now.target = target, target
+	}
+
+	return now
+}
+
+// slotFields builds the slot block of a machine with several heads. The caller
+// holds the lock.
+func (p *Printer) slotFields(printing bool) map[string]any {
+	slot := map[string]any{"active": p.pickedHead(printing) + 1, "state": slotReady}
 
 	for i, tool := range p.headTable() {
 		if p.headDisabled(i) {
 			continue
 		}
 
-		number := i + 1
-		temp := ambientTemp + float64(i)
-		fanPrint := 0
-
-		if printing {
-			temp = tool.temp - xlStandbyDrop
-			if number == active {
-				temp = tool.temp
-				fanPrint = xlFanPrint
-			}
-		}
-
-		// The head reaches its target at once: nothing here models heating.
-		if target := p.toolTargets[i]; target > 0 {
-			temp = target
-		}
-
+		now := p.headReadings(i, printing)
 		entry := map[string]any{
 			"material":   tool.material,
-			"temp":       temp,
-			"fan_print":  fanPrint,
+			"temp":       now.temp,
+			"fan_print":  now.fanPrint,
 			"fan_hotend": xlFanHotend,
 		}
 
@@ -389,16 +425,16 @@ func (p *Printer) slotFields(printing bool) map[string]any {
 			delete(entry, "material")
 		}
 
-		slot[strconv.Itoa(number)] = entry
+		slot[strconv.Itoa(i+1)] = entry
 	}
 
 	return slot
 }
 
-// noteToolTarget holds the target an M104 naming a tool sets on one XL head,
-// so that head's slot temperature reads it. The firmware counts tools from 0.
-// A line naming no tool sets the active head, which the slot block does not
-// model, so it changes nothing here.
+// noteToolTarget holds the target an M104 naming a tool sets on one head of a
+// machine with several, so that head reads it. The firmware counts tools from
+// 0. A line naming no tool sets the picked head, which is not modelled, so it
+// changes nothing here.
 func (p *Printer) noteToolTarget(line []byte) {
 	if !p.multiHead() {
 		return
@@ -653,7 +689,7 @@ func (p *Printer) infoData() map[string]any {
 		delete(info, "storages")
 	}
 
-	if p.cfg.ToolTree {
+	if p.tree {
 		p.treeInfo(info)
 	} else {
 		p.infoTools(info)
